@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Zynk - Chat Privado (Turbinado)</title>
+    <style>
+        :root{
+            --bg:#0b0b0b;--card:#151515;--muted:#9aa0a6;--accent:#0ea5a4;
+            --text:#e6e6e6;--danger:#ff6b6b;--success:#51cf66;
+        }
+        *{box-sizing:border-box}
+        body{margin:0;font-family:Inter,system-ui,Segoe UI,Arial;background:var(--bg);color:var(--text);min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:32px}
+        .app{width:1100px;max-width:100%;display:grid;grid-template-columns:320px 1fr;gap:20px}
+        .panel{background:var(--card);border:1px solid #222;border-radius:12px;overflow:hidden}
+        .sidebar{padding:18px;display:flex;flex-direction:column;gap:12px;height:720px}
+        h1{font-size:20px;margin:0}
+        .small{font-size:13px;color:var(--muted)}
+        .rooms{flex:1;overflow:auto;padding:6px;border-radius:8px;background:transparent}
+        .room-item{padding:10px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid transparent;cursor:pointer}
+        .room-item:hover{background:#121212;border-color:#222}
+        .room-item.active{background:var(--accent);color:#001; border-color:var(--accent)}
+        .badge{background:var(--danger);color:#fff;padding:4px 8px;border-radius:999px;font-size:12px}
+        .controls{display:flex;gap:8px;flex-wrap:wrap}
+        .btn{background:transparent;border:1px solid #2a2a2a;padding:8px 10px;border-radius:8px;color:var(--text);cursor:pointer}
+        .btn.primary{background:var(--accent);color:#001;border:none}
+        .btn.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
+        .main{display:flex;flex-direction:column;height:720px}
+        .header{padding:18px;border-bottom:1px solid #222;display:flex;justify-content:space-between;align-items:center}
+        .chat-area{display:flex;flex-direction:column;flex:1}
+        .messages{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
+        .msg{max-width:70%;padding:10px;border-radius:12px;background:#0f0f0f;border:1px solid #222}
+        .msg.sent{align-self:flex-end;background:var(--accent);color:#001}
+        .meta{font-size:12px;color:var(--muted);margin-top:6px}
+        .input-area{padding:14px;border-top:1px solid #222;display:flex;gap:8px}
+        textarea{flex:1;padding:12px;border-radius:8px;background:#0b0b0b;border:1px solid #222;color:var(--text);min-height:56px;resize:vertical}
+        .room-actions{display:flex;gap:8px}
+        .admin-tools{padding:12px;border-top:1px solid #222;display:flex;flex-direction:column;gap:8px}
+        .hidden{display:none}
+        .file-input{display:none}
+        .preview{color:var(--muted);font-size:13px}
+        .search{padding:8px;border-radius:8px;border:1px solid #222;background:#0b0b0b;color:var(--text)}
+        .trash{color:var(--danger);cursor:pointer}
+        .muted{color:var(--muted)}
+        footer.small{padding:8px;text-align:center;color:var(--muted);font-size:12px}
+        @media (max-width:900px){.app{grid-template-columns:1fr;}}
+    </style>
+</head>
+<body>
+    <div class="app">
+        <!-- SIDEBAR -->
+        <div class="panel sidebar">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                    <h1>Zynk</h1>
+                    <div class="small">Chat Privado (local)</div>
+                </div>
+                <div id="userShort" class="small muted">—</div>
+            </div>
+
+            <!-- Auth area -->
+            <div id="authBlock">
+                <input id="inputName" class="search" placeholder="Usuário" />
+                <input id="inputPass" class="search" placeholder="Senha (opcional)" />
+                <div style="display:flex;gap:8px;margin-top:8px">
+                    <button class="btn primary" onclick="handleLogin()">Entrar</button>
+                    <button class="btn" onclick="handleCreate()">Criar</button>
+                </div>
+                <div style="display:flex;gap:8px;margin-top:8px">
+                    <button class="btn" onclick="showAdminLogin()">Admin</button>
+                    <button class="btn" onclick="restoreFromStorage()">Limpar local (reset)</button>
+                </div>
+                <div id="authMessage" class="small muted" style="margin-top:8px"></div>
+            </div>
+
+            <!-- Admin login (hidden) -->
+            <div id="adminBlock" class="hidden">
+                <input id="adminPass" class="search" placeholder="Senha do Admin" />
+                <div style="display:flex;gap:8px;margin-top:8px">
+                    <button class="btn primary" onclick="handleAdminLogin()">Entrar Admin</button>
+                    <button class="btn" onclick="cancelAdmin()">Voltar</button>
+                </div>
+                <div id="adminMsg" class="small muted"></div>
+            </div>
+
+            <div style="border-top:1px solid #222;padding-top:12px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div class="small">Conversas</div>
+                    <div>
+                        <button class="btn" onclick="searchRoomsPrompt()">🔎</button>
+                        <button class="btn" onclick="refreshRooms()">⟳</button>
+                    </div>
+                </div>
+                <div class="rooms" id="roomsList">
+                    <!-- rooms loaded dynamically -->
+                </div>
+
+                <div style="display:flex;gap:8px;margin-top:6px">
+                    <button class="btn" onclick="createRoomPrompt()" id="btnCreateRoom">+ Sala</button>
+                    <button class="btn" onclick="exportData()">Export</button>
+                    <label class="btn" style="cursor:pointer">
+                        Import
+                        <input id="fileImport" class="file-input" type="file" accept="application/json" onchange="importFile(event)" />
+                    </label>
+                    <button class="btn danger" onclick="logout()">Sair</button>
+                </div>
+            </div>
+
+            <div class="admin-tools hidden" id="adminTools">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div class="small">Ferramentas Admin</div>
+                    <div class="small muted" id="statSummary">—</div>
+                </div>
+                <button class="btn" onclick="createRoomPrompt(true)">+ Nova Sala (admin)</button>
+                <button class="btn" onclick="clearAllData()">Limpar Todos Dados</button>
+            </div>
+
+            <footer class="small" style="margin-top:auto">Salvo no seu navegador • localStorage</footer>
+        </div>
+
+        <!-- MAIN -->
+        <div class="panel main">
+            <div class="header">
+                <div>
+                    <div id="chatTitle"><strong>Selecione uma conversa</strong></div>
+                    <div id="chatSubtitle" class="small muted">Aguardando</div>
+                </div>
+                <div class="room-actions" id="roomActions" style="display:none">
+                    <button class="btn" onclick="downloadChat()">Backup sala</button>
+                    <button class="btn" onclick="clearRoomConfirm()">Limpar conversa</button>
+                    <button class="btn danger" onclick="deleteRoomConfirm()">Deletar sala</button>
+                </div>
+            </div>
+
+            <div id="chatArea" class="chat-area">
+                <div id="messages" class="messages">
+                    <div class="small muted">Nenhuma conversa selecionada</div>
+                </div>
+
+                <div id="inputWrap" class="input-area" style="display:none">
+                    <textarea id="messageText" placeholder="Digite sua mensagem... (Enter para enviar)"></textarea>
+                    <div style="display:flex;flex-direction:column;gap:8px">
+                        <button class="btn primary" onclick="sendMessage()">Enviar</button>
+                        <button class="btn" onclick="replyAsAdmin()" id="btnReplyAsAdmin" title="Enviar como admin (se for admin)">Admin→</button>
+                    </div>
+                </div>
+
+                <div id="adminPanel" class="admin-tools hidden" style="border-top:1px solid #222">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                        <div class="small">Mensagens (Admin)</div>
+                        <div class="small muted">Ações por mensagem: apagar</div>
+                    </div>
+                    <div class="small muted">Clique no ícone 🗑 para apagar uma mensagem</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+/* =================== Config & Estado =================== */
+const ADMIN_PASS = 'zynk123'; // pode mudar
+let users = JSON.parse(localStorage.getItem('zynkUsers') || '{}');
+let rooms = JSON.parse(localStorage.getItem('zynkRooms') || '{}');
+let messages = JSON.parse(localStorage.getItem('zynkMessages') || '{}');
+let currentUser = JSON.parse(localStorage.getItem('zynkCurrentUser') || 'null'); // {name, isAdmin}
+let currentRoom = localStorage.getItem('zynkCurrentRoom') || null;
+let unread = JSON.parse(localStorage.getItem('zynkUnread') || '{}'); // {roomId: count}
+let lastKnown = {}; // last message id per room to detect new
+
+/* =================== Util =================== */
+function saveAll(){
+    localStorage.setItem('zynkUsers', JSON.stringify(users));
+    localStorage.setItem('zynkRooms', JSON.stringify(rooms));
+    localStorage.setItem('zynkMessages', JSON.stringify(messages));
+    localStorage.setItem('zynkCurrentUser', JSON.stringify(currentUser));
+    localStorage.setItem('zynkCurrentRoom', currentRoom || '');
+    localStorage.setItem('zynkUnread', JSON.stringify(unread));
+}
+
+function uid(){ return 'id_' + Date.now() + '_' + Math.floor(Math.random()*9999); }
+function nowISO(){ return new Date().toISOString(); }
+function formatTime(ts){
+    if(!ts) return '';
+    const d = new Date(ts);
+    return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'});
+}
+
+/* =================== Init UI =================== */
+function init(){
+    document.getElementById('inputName').value = '';
+    document.getElementById('inputPass').value = '';
+    renderRooms();
+    updateAuthUI();
+    if(currentUser) {
+        document.getElementById('userShort').innerText = currentUser.isAdmin ? 'admin' : currentUser.name;
+    }
+    if(currentRoom) selectRoom(currentRoom);
+}
+init();
+
+/* =================== Auth =================== */
+function updateAuthUI(){
+    const adminTools = document.getElementById('adminTools');
+    const authBlock = document.getElementById('authBlock');
+    const adminBlock = document.getElementById('adminBlock');
+    if(currentUser){
+        authBlock.classList.add('hidden');
+        adminBlock.classList.add('hidden');
+        if(currentUser.isAdmin) adminTools.classList.remove('hidden');
+        else adminTools.classList.add('hidden');
+        document.getElementById('userShort').innerText = currentUser.isAdmin ? 'admin' : currentUser.name;
+    } else {
+        authBlock.classList.remove('hidden');
+        adminBlock.classList.add('hidden');
+        adminTools.classList.add('hidden');
+        document.getElementById('userShort').innerText = '—';
+    }
+}
+
+function handleCreate(){
+    const name = document.getElementById('inputName').value.trim();
+    const pass = document.getElementById('inputPass').value.trim();
+    const msg = document.getElementById('authMessage');
+    if(!name){ msg.innerText = 'Digite um nome.'; return; }
+    if(users[name]){ msg.innerText = 'Nome já existe.'; return; }
+    users[name] = { password: pass || '', created: nowISO() };
+    // cria sala privada
+    const roomId = name.toLowerCase().replace(/\s+/g,'_') + '_' + Date.now();
+    rooms[roomId] = { id: roomId, name: `${name}`, owner: name, created: nowISO() };
+    messages[roomId] = [];
+    unread[roomId] = 0;
+    saveAll();
+    msg.innerText = 'Conta criada! Faça login.';
+    renderRooms();
+}
+
+function handleLogin(){
+    const name = document.getElementById('inputName').value.trim();
+    const pass = document.getElementById('inputPass').value;
+    const msg = document.getElementById('authMessage');
+    if(!name){ msg.innerText = 'Digite um nome.'; return; }
+    if(!users[name] || (users[name].password && users[name].password !== pass)){
+        msg.innerText = 'Credenciais inválidas.';
+        return;
+    }
+    currentUser = { name, isAdmin: false };
+    // achar sala existente do usuário (owner)
+    const roomId = Object.keys(rooms).find(r=>rooms[r].owner === name);
+    if(!roomId){
+        const rId = name.toLowerCase().replace(/\s+/g,'_') + '_' + Date.now();
+        rooms[rId] = { id: rId, name: name, owner: name, created: nowISO() };
+        messages[rId] = [];
+        saveAll();
+        currentRoom = rId;
+    } else {
+        currentRoom = roomId;
+    }
+    unread[currentRoom] = 0;
+    saveAll();
+    updateAuthUI();
+    renderRooms();
+    selectRoom(currentRoom);
+}
+
+function showAdminLogin(){
+    document.getElementById('authBlock').classList.add('hidden');
+    document.getElementById('adminBlock').classList.remove('hidden');
+}
+
+function cancelAdmin(){
+    document.getElementById('adminBlock').classList.add('hidden');
+    document.getElementById('authBlock').classList.remove('hidden');
+}
+
+function handleAdminLogin(){
+    const pass = document.getElementById('adminPass').value;
+    const adminMsg = document.getElementById('adminMsg');
+    if(pass === ADMIN_PASS){
+        currentUser = { name: 'admin', isAdmin: true };
+        saveAll();
+        updateAuthUI();
+        renderRooms();
+        adminMsg.innerText = 'Entrou como admin.';
+    } else {
+        adminMsg.innerText = 'Senha incorreta.';
+    }
+}
+
+function logout(){
+    currentUser = null;
+    currentRoom = null;
+    saveAll();
+    updateAuthUI();
+    renderRooms();
+    document.getElementById('messages').innerHTML = '<div class="small muted">Nenhuma conversa selecionada</div>';
+    document.getElementById('inputWrap').style.display = 'none';
+    document.getElementById('roomActions').style.display = 'none';
+}
+
+/* =================== Rooms =================== */
+function renderRooms(filter){
+    const list = document.getElementById('roomsList');
+    list.innerHTML = '';
+    const entries = Object.entries(rooms).sort((a,b)=>{
+        const ma = (messages[a[0]]||[]).length;
+        const mb = (messages[b[0]]||[]).length;
+        return mb - ma;
+    });
+    if(entries.length===0){
+        list.innerHTML = '<div class="small muted">Sem salas. Crie uma.</div>';
+        return;
+    }
+    for(const [id,room] of entries){
+        // se não admin, mostrar só as salas do usuário
+        if(currentUser && !currentUser.isAdmin && room.owner !== currentUser.name) continue;
+        const lastMsg = (messages[id] && messages[id].length) ? messages[id][messages[id].length-1].text : 'Sem mensagens';
+        const preview = lastMsg.length > 40 ? lastMsg.substring(0,40)+'...' : lastMsg;
+        const item = document.createElement('div');
+        item.className = 'room-item' + (id===currentRoom ? ' active' : '');
+        item.onclick = ()=>selectRoom(id);
+        item.innerHTML = `<div style="display:flex;flex-direction:column">
+                            <strong>${room.name}</strong>
+                            <div class="preview">${preview}</div>
+                          </div>
+                          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+                            <div class="small muted">${messages[id] ? messages[id].length : 0} msgs</div>
+                            ${unread[id] ? `<div class="badge">${unread[id]}</div>` : ''}
+                          </div>`;
+        list.appendChild(item);
+    }
+    // se admin, mostrar painel de ferramentas
+    document.getElementById('adminTools').classList.toggle('hidden', !(currentUser && currentUser.isAdmin));
+    updateStatsSummary();
+}
+
+function refreshRooms(){ renderRooms(); }
+
+/* create room prompts */
+function createRoomPrompt(asAdmin=false){
+    const name = prompt('Nome da sala:');
+    if(!name) return;
+    const roomId = (name.toLowerCase().replace(/\s+/g,'_') + '_' + Date.now());
+    rooms[roomId] = { id: roomId, name: name, owner: asAdmin ? 'admin' : (currentUser?currentUser.name:'public'), created: nowISO() };
+    messages[roomId] = [];
+    unread[roomId] = 0;
+    saveAll();
+    renderRooms();
+}
+
+/* search prompt */
+function searchRoomsPrompt(){
+    const q = prompt('Pesquisar salas por nome:');
+    if(!q) return;
+    renderRooms(q);
+}
+
+/* =================== Select & Messages =================== */
+function selectRoom(roomId){
+    if(!rooms[roomId]) { alert('Sala não encontrada'); return; }
+    currentRoom = roomId;
+    localStorage.setItem('zynkCurrentRoom', currentRoom);
+    // reset unread for this room for current user
+    unread[roomId] = 0;
+    saveAll();
+    renderRooms();
+    document.getElementById('chatTitle').innerHTML = `<strong>${rooms[roomId].name}</strong>`;
+    document.getElementById('chatSubtitle').innerText = `Criada: ${formatTime(rooms[roomId].created)} • Dono: ${rooms[roomId].owner}`;
+    document.getElementById('inputWrap').style.display = currentUser ? 'flex' : 'none';
+    document.getElementById('roomActions').style.display = 'flex';
+    loadMessagesIntoUI();
+}
+
+/* load messages */
+function loadMessagesIntoUI(){
+    const container = document.getElementById('messages');
+    container.innerHTML = '';
+    const roomMsgs = messages[currentRoom] || [];
+    if(roomMsgs.length===0){
+        container.innerHTML = '<div class="small muted">Nenhuma mensagem — comece a conversar!</div>';
+        return;
+    }
+    for(const msg of roomMsgs){
+        const div = document.createElement('div');
+        div.className = 'msg ' + ((currentUser && msg.sender===currentUser.name) ? 'sent' : 'received');
+        // message content
+        const delBtn = (currentUser && currentUser.isAdmin) ? `<span class="trash" onclick="deleteMessageConfirm('${currentRoom}','${msg.id}')">🗑</span>` : '';
+        const sender = msg.sender === 'admin' ? '<strong>Admin</strong>' : `<strong>${escapeHtml(msg.sender||'Anônimo')}</strong>`;
+        div.innerHTML = `<div>${sender}: ${escapeHtml(msg.text)} ${delBtn}</div><div class="meta">${formatTime(msg.time)}</div>`;
+        container.appendChild(div);
+    }
+    container.scrollTop = container.scrollHeight;
+}
+
+/* send message */
+function sendMessage(){
+    if(!currentUser){ alert('Faça login para enviar mensagens'); return; }
+    const text = document.getElementById('messageText').value.trim();
+    if(!text) return;
+    const msgObj = { id: uid(), text, sender: currentUser.name, time: nowISO() };
+    if(!messages[currentRoom]) messages[currentRoom]=[];
+    messages[currentRoom].push(msgObj);
+    // marcar unread para other side: se admin envia, o dono ganha unread, se user envia, admin ganha unread
+    if(currentUser.isAdmin){
+        // admin sent — increment unread for room owner only if owner != admin
+        unread[currentRoom] = 0; // admin sending marks read (admin view)
+    } else {
+        // user sent — increment unread so admin sees
+        unread[currentRoom] = (unread[currentRoom]||0) + 1;
+    }
+    document.getElementById('messageText').value = '';
+    saveAll();
+    loadMessagesIntoUI();
+    renderRooms();
+}
+
+/* reply as admin quick */
+function replyAsAdmin(){
+    if(!(currentUser && currentUser.isAdmin)) return alert('Somente admin pode usar isso.');
+    const text = prompt('Mensagem (enviar como Admin):');
+    if(!text) return;
+    const msgObj = { id: uid(), text, sender: 'admin', time: nowISO() };
+    if(!messages[currentRoom]) messages[currentRoom]=[];
+    messages[currentRoom].push(msgObj);
+    // owner gets unread
+    unread[currentRoom] = (unread[currentRoom]||0) + 1;
+    saveAll();
+    loadMessagesIntoUI();
+    renderRooms();
+}
+
+/* =================== Admin actions =================== */
+function deleteRoomConfirm(){
+    if(!currentUser || !currentUser.isAdmin) return alert('Apenas admin pode deletar salas.');
+    if(!confirm('Deletar esta sala? Essa ação é irreversível.')) return;
+    delete rooms[currentRoom];
+    delete messages[currentRoom];
+    delete unread[currentRoom];
+    currentRoom = null;
+    saveAll();
+    renderRooms();
+    document.getElementById('messages').innerHTML = '<div class="small muted">Selecione outra conversa</div>';
+    document.getElementById('roomActions').style.display = 'none';
+}
+
+function clearRoomConfirm(){
+    if(!confirm('Limpar todas as mensagens desta conversa?')) return;
+    messages[currentRoom] = [];
+    unread[currentRoom] = 0;
+    saveAll();
+    loadMessagesIntoUI();
+    renderRooms();
+}
+
+function deleteMessageConfirm(roomId, msgId){
+    if(!currentUser || !currentUser.isAdmin) return alert('Apenas admin pode apagar mensagens.');
+    if(!confirm('Apagar mensagem?')) return;
+    messages[roomId] = messages[roomId].filter(m=>m.id !== msgId);
+    saveAll();
+    if(roomId === currentRoom) loadMessagesIntoUI();
+    renderRooms();
+}
+
+/* =================== Export/Import =================== */
+function exportData(){
+    const payload = { users, rooms, messages, unread };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `zynk_backup_${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+
+function importFile(e){
+    const f = e.target.files[0];
+    if(!f) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        try {
+            const data = JSON.parse(ev.target.result);
+            if(confirm('Deseja mesclar (merge) os dados do backup com os dados atuais? Clique "Cancelar" para substituir tudo.')){
+                // merge: shallow merge, keep existing keys
+                users = {...data.users, ...users};
+                rooms = {...data.rooms, ...rooms};
+                messages = {...data.messages, ...messages};
+                unread = {...data.unread, ...unread};
+            } else {
+                users = data.users || {};
+                rooms = data.rooms || {};
+                messages = data.messages || {};
+                unread = data.unread || {};
+            }
+            saveAll();
+            renderRooms();
+            alert('Importação concluída.');
+        } catch(err){
+            alert('Arquivo inválido.');
+        }
+    };
+    reader.readAsText(f);
+    // reset input
+    e.target.value = '';
+}
+
+/* =================== Misc admin/utilities =================== */
+function clearAllData(){
+    if(!currentUser || !currentUser.isAdmin) return alert('Apenas admin pode limpar tudo.');
+    if(!confirm('Limpar TODOS os dados do localStorage?')) return;
+    users = {}; rooms = {}; messages = {}; unread = {}; currentRoom = null;
+    saveAll();
+    renderRooms();
+    document.getElementById('messages').innerHTML = '<div class="small muted">Dados limpos</div>';
+}
+
+function downloadChat(){
+    if(!currentRoom) return alert('Selecione uma sala.');
+    const payload = { room: rooms[currentRoom], messages: messages[currentRoom] || [] };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `zynk_room_${rooms[currentRoom].name.replace(/\s+/g,'_')}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+
+function restoreFromStorage(){
+    if(confirm('Remover todos os dados temporários (não limpa localStorage salvo)?')) {
+        // this simply re-renders using saved data
+        users = JSON.parse(localStorage.getItem('zynkUsers') || '{}');
+        rooms = JSON.parse(localStorage.getItem('zynkRooms') || '{}');
+        messages = JSON.parse(localStorage.getItem('zynkMessages') || '{}');
+        unread = JSON.parse(localStorage.getItem('zynkUnread') || '{}');
+        renderRooms();
+        alert('Restaurado do localStorage.');
+    }
+}
+
+/* =================== Auto refresh & new message highlight =================== */
+setInterval(()=> {
+    // reload messages if room is open
+    if(currentRoom) loadMessagesIntoUI();
+    // check new messages: compare lastKnown vs messages length
+    for(const [rid, arr] of Object.entries(messages)){
+        const lastId = arr.length ? arr[arr.length-1].id : null;
+        if(!lastKnown[rid]) lastKnown[rid] = lastId;
+        if(lastId && lastKnown[rid] !== lastId){
+            // new message arrived
+            if(currentUser){
+                // if current user is admin => increment unread only if sender not admin
+                const lastMsg = arr[arr.length-1];
+                if(currentUser.isAdmin){
+                    // admin viewing: do nothing (admin sees all)
+                } else {
+                    // if current user is owner of the room and wasn't the sender => mark unread 0 for them (they see instantly)
+                    if(rooms[rid] && rooms[rid].owner !== currentUser.name) {
+                        unread[rid] = (unread[rid]||0) + 1;
+                    }
+                }
+            } else {
+                // no user logged: keep counts as-is
+                unread[rid] = (unread[rid]||0) + 1;
+            }
+            lastKnown[rid] = lastId;
+            renderRooms();
+        }
+    }
+    // update stats
+    updateStatsSummary();
+}, 2000);
+
+/* =================== Stats summary =================== */
+function updateStatsSummary(){
+    const totalUsers = Object.keys(users).length;
+    const totalRooms = Object.keys(rooms).length;
+    let totalMessages = 0;
+    for(const m of Object.values(messages)) totalMessages += m.length;
+    document.getElementById('statSummary').innerText = `${totalUsers} users • ${totalRooms} salas • ${totalMessages} msgs`;
+}
+
+/* =================== Helpers =================== */
+function escapeHtml(unsafe) {
+    return unsafe
+         .replaceAll('&','&amp;')
+         .replaceAll('<','&lt;')
+         .replaceAll('>','&gt;')
+         .replaceAll('"','&quot;')
+         .replaceAll("'",'&#039;');
+}
+
+/* =================== Small confirmations: delete message helper =================== */
+function deleteMessage(roomId, msgId){ deleteMessageConfirm(roomId,msgId); }
+
+/* =================== Keyboard: Enter to send =================== */
+document.addEventListener('keydown', (e)=>{
+    if(e.key === 'Enter' && !e.shiftKey){
+        const el = document.activeElement;
+        if(el && el.id === 'messageText'){
+            e.preventDefault();
+            sendMessage();
+        }
+    }
+});
+
+/* =================== On load: auto-login if saved =================== */
+(function tryAutoLogin(){
+    if(currentUser){
+        updateAuthUI();
+        renderRooms();
+        if(currentRoom) selectRoom(currentRoom);
+    }
+})();
+
+</script>
+</body>
+</html>
